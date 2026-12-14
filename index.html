@@ -1,0 +1,283 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Car controller (Bluetooth LE)</title>
+<style>
+:root{--bg:#f6f7f8;--panel:#fff;--ink:#1b2430;--mute:#5b6675;--line:#d5dae1;--accent:#0d6e6e;--accent-ink:#fff;--stop:#b3261e}
+@media (prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#14181d;--panel:#1c2229;--ink:#e6eaef;--mute:#98a2b0;--line:#323b46;--accent:#3cc0b8;--accent-ink:#0b1a19;--stop:#f2776f}}
+*{box-sizing:border-box}
+body{margin:0;padding:20px;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,sans-serif;display:flex;justify-content:center}
+main{width:100%;max-width:520px;display:grid;gap:16px}
+h1{font-size:1.25rem;margin:0}
+section{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:14px;display:grid;gap:10px}
+h2{font-size:1rem;margin:0}
+p{margin:0;color:var(--mute);font-size:.9rem}
+button,select,input{font:inherit;color:inherit}
+button{border:1px solid var(--line);background:var(--panel);border-radius:8px;padding:8px 14px;cursor:pointer}
+button.primary{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
+button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+select,input{width:100%;padding:8px;border:1px solid var(--line);border-radius:8px;background:var(--bg)}
+.row{display:flex;gap:8px;flex-wrap:wrap}
+.pad{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;max-width:320px;margin:0 auto;width:100%}
+.pad,.pad button{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent}
+.pad button{min-height:76px;font-size:1.1rem;touch-action:none}
+.pad .stop{color:var(--stop);border-color:var(--stop);font-weight:700}
+pre{margin:0;white-space:pre-wrap;word-break:break-all;font:.82rem/1.4 ui-monospace,Consolas,monospace;max-height:180px;overflow:auto;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:8px}
+#status{font-weight:600}
+[hidden]{display:none!important}
+input[type=range]{padding:0}
+#joy{width:min(260px,70vw);aspect-ratio:1;margin:0 auto;border-radius:50%;background:var(--bg);border:2px solid var(--line);position:relative;touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent}
+#knob{position:absolute;left:50%;top:50%;width:34%;aspect-ratio:1;margin:-17% 0 0 -17%;border-radius:50%;background:var(--accent);box-shadow:0 2px 6px rgba(0,0,0,.35);pointer-events:none}
+#dir{text-align:center;font-weight:600}
+.stop{color:var(--stop);border-color:var(--stop);font-weight:700}
+.wide{width:100%;min-height:56px;-webkit-user-select:none;user-select:none}
+.read{display:flex;gap:12px}
+.read div{flex:1;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:10px;text-align:center}
+.read span{display:block;font-size:2rem;font-weight:700}
+.read small{color:var(--mute)}
+</style>
+</head>
+<body>
+<main>
+  <h1>Car controller (Bluetooth LE)</h1>
+
+  <section>
+    <h2>Connect</h2>
+    <p>Use Chrome or Edge. Power the car, then press Connect and choose the HC-05 from the list.</p>
+    <label>Extra service ID if the module uses an unusual one (optional)
+      <input id="extra" placeholder="e.g. ffe0 or a full UUID" autocomplete="off">
+    </label>
+    <div class="row">
+      <button id="connect" class="primary">Connect</button>
+      <button id="disconnect">Disconnect</button>
+    </div>
+    <div id="status">Not connected</div>
+  </section>
+
+  <section>
+    <h2>What the module offers</h2>
+    <label>Characteristic to send commands to
+      <select id="chars"><option>Connect first</option></select>
+    </label>
+    <label><input type="checkbox" id="listen" style="width:auto" checked> Show data from the car</label>
+    <pre id="found">Nothing yet.</pre>
+  </section>
+
+  <section>
+    <h2>Drive</h2>
+    <div class="row" role="group" aria-label="Control style">
+      <button id="modeBtn" class="primary" aria-pressed="true">Buttons</button>
+      <button id="modeJoy" aria-pressed="false">Joystick</button>
+    </div>
+    <label>Speed <b id="spdLabel">6</b> of 9 (in joystick mode, stick distance sets speed up to this)
+      <input type="range" id="spd" min="1" max="9" value="6">
+    </label>
+    <p>Hold a button or drag the stick to drive. Keys: arrows or WASD, space to stop.</p>
+    <div class="pad" id="pad">
+      <span></span><button data-c="F">Forward</button><span></span>
+      <button data-c="L">Left</button><span></span><button data-c="R">Right</button>
+      <span></span><button data-c="B">Back</button><span></span>
+    </div>
+    <div id="joyBox" hidden>
+      <div id="joy" aria-label="Joystick"><div id="knob"></div></div>
+      <div id="dir" role="status">Centered</div>
+    </div>
+    <button class="stop wide" id="stop">Stop</button>
+    <div class="row">
+      <input id="raw" placeholder="Send any text" style="flex:1" autocomplete="off">
+      <button id="sendRaw">Send</button>
+    </div>
+  </section>
+
+  <section>
+    <h2>Air quality (SGP30)</h2>
+    <div class="read">
+      <div><span id="co2">--</span><small>eCO2 (ppm)</small></div>
+      <div><span id="tvoc">--</span><small>TVOC (ppb)</small></div>
+    </div>
+    <p id="aqnote">Waiting for data. Connect and keep "Show data from the car" ticked.</p>
+  </section>
+
+  <section>
+    <h2>Log</h2>
+    <pre id="log"></pre>
+  </section>
+</main>
+
+<script>
+const u=h=>'0000'+h+'-0000-1000-8000-00805f9b34fb';
+const OPT=['ffe0','ffe5','fff0','ffb0','ffc0','ffd0','ffa0','ff00','ae00','ab00','fee0','fee7'].map(u).concat([
+  '6e400001-b5a9-f393-e0a9-e50e24dcca9e','49535343-fe7d-4ae5-8fa9-9fafd205e455']);
+const $=id=>document.getElementById(id);
+let dev=null,target=null,chars=[],timer=null,t0=0,listening=null,manual=false;
+
+function log(t){const l=$('log');l.textContent+=t+'\n';l.scrollTop=l.scrollHeight}
+function status(t){$('status').textContent=t}
+
+let buf='',nReads=0;
+function onData(chunk){
+  buf+=chunk;
+  let i;
+  while((i=buf.search(/[\r\n]/))>=0){
+    const line=buf.slice(0,i).trim();buf=buf.slice(i+1);
+    if(!line)continue;
+    const m=line.match(/^CO2:(\d+),TVOC:(\d+)$/);
+    if(m){
+      $('co2').textContent=m[1];$('tvoc').textContent=m[2];nReads++;
+      $('aqnote').textContent=nReads<=20?'Warming up: the sensor may read 400 / 0 for its first 15 seconds or so.':'Updated '+new Date().toLocaleTimeString();
+    }else log('Car says: '+line);
+  }
+}
+
+async function listen(){
+  if(!$('listen').checked||!target)return;
+  const src=target.properties.notify?target:chars.find(c=>c.properties.notify);
+  if(!src){log('No characteristic on this module can send data back.');return}
+  if(listening===src)return;
+  busy=true;
+  try{
+    await Promise.race([src.startNotifications(),new Promise((_,rej)=>setTimeout(()=>rej(new Error('timed out')),5000))]);
+    listening=src;
+    src.addEventListener('characteristicvaluechanged',e=>onData(new TextDecoder().decode(e.target.value)));
+    log('Listening for data on '+src.uuid.slice(4,8));
+  }catch(e){log('Could not listen: '+e.message)}
+  busy=false;
+  if(pending){const q=pending;pending=null;send(q,true)}
+}
+
+async function onDrop(){
+  stop(false);target=null;listening=null;
+  if(manual){manual=false;status('Disconnected');return}
+  log('Link dropped after '+Math.round((Date.now()-t0)/1000)+' s');
+  for(let i=1;i<=3;i++){
+    try{
+      status('Reconnecting ('+i+'/3)...');
+      await new Promise(r=>setTimeout(r,1000));
+      const srv=await dev.gatt.connect();
+      const found=[];
+      for(const s of await srv.getPrimaryServices())for(const c of await s.getCharacteristics())found.push(c);
+      chars=found;target=chars[$('chars').value]||null;
+      if(!target)continue;
+      t0=Date.now();listen();status('Reconnected. Ready.');log('Reconnected');return;
+    }catch(e){log('Reconnect try '+i+' failed: '+e.message)}
+  }
+  status('Disconnected. Press Connect to try again.');
+}
+
+if(!navigator.bluetooth){status('This browser has no Web Bluetooth. Open the file in Chrome or Edge.')}
+
+function parseId(s){s=s.trim().toLowerCase();if(!s)return null;return /^[0-9a-f]{4}$/.test(s)?u(s):s}
+
+async function connect(){
+  try{
+    const opts=OPT.slice();const x=parseId($('extra').value);if(x!==null)opts.push(x);
+    dev=await navigator.bluetooth.requestDevice({acceptAllDevices:true,optionalServices:opts});
+    dev.addEventListener('gattserverdisconnected',onDrop);
+    status('Connecting to '+(dev.name||'device')+'...');
+    const srv=await dev.gatt.connect();
+    const services=await srv.getPrimaryServices();
+    chars=[];let report='';
+    for(const s of services){
+      report+='Service '+s.uuid+'\n';
+      for(const c of await s.getCharacteristics()){
+        const p=['read','write','writeWithoutResponse','notify','indicate'].filter(k=>c.properties[k]).join(', ');
+        report+='  Characteristic '+c.uuid+' ['+p+']\n';
+        chars.push(c);
+      }
+    }
+    $('found').textContent=report||'No known serial service found. Type the module\'s service ID in the box above and connect again.';
+    const sel=$('chars');sel.innerHTML='';
+    chars.forEach((c,i)=>{if(c.properties.write||c.properties.writeWithoutResponse){
+      const o=document.createElement('option');o.value=i;o.textContent=c.uuid;sel.appendChild(o)}});
+    if(sel.options.length){target=chars[sel.value];t0=Date.now();listen();status('Connected to '+(dev.name||'device')+'. Ready.')}
+    else status('Connected, but no writable characteristic was found.');
+  }catch(e){const m=(e&&e.name?e.name+': ':'')+((e&&e.message)||String(e));status('Could not connect: '+m);log('Connect error: '+m)}
+}
+
+let busy=false,pending=null;
+async function send(t,quiet){
+  if(!target){if(!quiet)log('Not connected');return}
+  if(busy){pending=t;return}
+  busy=true;
+  const data=new TextEncoder().encode(t);
+  const w0=performance.now();
+  try{
+    for(let i=0;i<data.length;i+=20){
+      const ch=data.slice(i,i+20);
+      if(target.properties.writeWithoutResponse)await target.writeValueWithoutResponse(ch);
+      else await target.writeValue(ch);
+    }
+    if(!quiet)log('Sent '+t+' ('+Math.round(performance.now()-w0)+' ms)');
+  }catch(e){log('Send failed: '+e.message)}
+  busy=false;
+  if(pending){const q=pending;pending=null;send(q,true)}
+}
+
+function start(c){stop(false);send(c);timer=setInterval(()=>send(c,true),600)}
+function stop(sendStop=true){if(timer){clearInterval(timer);timer=null;if(sendStop)send('S')}}
+
+$('connect').onclick=connect;
+$('disconnect').onclick=()=>{stop(false);if(dev&&dev.gatt.connected){manual=true;dev.gatt.disconnect()}};
+$('chars').onchange=e=>{target=chars[e.target.value];listen()};
+$('listen').onchange=listen;
+$('stop').onclick=()=>{stop(false);send('S')};
+$('sendRaw').onclick=()=>{const v=$('raw').value;if(v)send(v)};
+let speed=6,holdDir=null,cur=null,joyActive=false;
+const joy=$('joy'),knob=$('knob'),NAMES={F:'Forward',B:'Back',L:'Left',R:'Right'};
+function hold(d){holdDir=d;start(speed+d)}
+function release(){holdDir=null;stop()}
+$('spd').oninput=e=>{speed=+e.target.value;$('spdLabel').textContent=speed;if(holdDir)start(speed+holdDir)};
+$('spd').onchange=()=>$('spd').blur();
+
+document.querySelectorAll('.pad [data-c]').forEach(b=>{
+  b.addEventListener('pointerdown',()=>hold(b.dataset.c));
+  ['pointerup','pointerleave','pointercancel'].forEach(ev=>b.addEventListener(ev,release));
+});
+$('pad').addEventListener('contextmenu',e=>e.preventDefault());
+
+function moveStick(e){
+  const b=joy.getBoundingClientRect(),r=b.width/2;
+  const dx=e.clientX-(b.left+r),dy=e.clientY-(b.top+r);
+  const d=Math.hypot(dx,dy),max=r*0.66,dead=r*0.3,k=d>max?max/d:1;
+  knob.style.transform='translate('+dx*k+'px,'+dy*k+'px)';
+  let c=null;
+  if(d>=dead){
+    const dir=Math.abs(dx)>Math.abs(dy)?(dx>0?'R':'L'):(dy<0?'F':'B');
+    const lvl=Math.max(1,Math.round(1+(Math.min(d,max)-dead)/(max-dead)*(speed-1)));
+    c=lvl+dir;
+  }
+  if(c!==cur){cur=c;$('dir').textContent=c?NAMES[c.slice(-1)]+' '+c[0]:'Centered';if(c)start(c);else stop()}
+}
+function releaseStick(){
+  if(!joyActive)return;
+  joyActive=false;cur=null;knob.style.transform='';$('dir').textContent='Centered';stop();
+}
+joy.addEventListener('pointerdown',e=>{joyActive=true;joy.setPointerCapture(e.pointerId);moveStick(e)});
+joy.addEventListener('pointermove',e=>{if(joyActive)moveStick(e)});
+['pointerup','pointercancel'].forEach(ev=>joy.addEventListener(ev,releaseStick));
+joy.addEventListener('contextmenu',e=>e.preventDefault());
+
+function setMode(m){
+  release();releaseStick();
+  $('pad').hidden=m!=='btn';$('joyBox').hidden=m!=='joy';
+  $('modeBtn').classList.toggle('primary',m==='btn');$('modeJoy').classList.toggle('primary',m==='joy');
+  $('modeBtn').setAttribute('aria-pressed',m==='btn');$('modeJoy').setAttribute('aria-pressed',m==='joy');
+  try{localStorage.setItem('mode',m)}catch(_){}
+}
+$('modeBtn').onclick=()=>setMode('btn');
+$('modeJoy').onclick=()=>setMode('joy');
+let saved='btn';try{saved=localStorage.getItem('mode')||'btn'}catch(_){}
+setMode(saved==='joy'?'joy':'btn');
+
+const KEYS={ArrowUp:'F',w:'F',ArrowDown:'B',s:'B',ArrowLeft:'L',a:'L',ArrowRight:'R',d:'R'};
+document.addEventListener('keydown',e=>{
+  if(e.target.tagName==='INPUT'||e.repeat)return;
+  if(e.key===' '){e.preventDefault();stop(false);send('S');return}
+  const c=KEYS[e.key];if(c){e.preventDefault();hold(c)}
+});
+document.addEventListener('keyup',e=>{if(KEYS[e.key])release()});
+</script>
+</body>
+</html>
